@@ -1,0 +1,17 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# FastAPI's Depends() in defaults is the framework's idiom
+ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+# our ./alembic migrations folder would otherwise make ruff think `alembic` is first-party
+known-third-party = ["alembic"]
+known-first-party = ["app", "tests"]

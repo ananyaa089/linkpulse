@@ -1,0 +1,52 @@
+name: Deploy to Cloud Run
+
+# Runs only after CI succeeded on main, so a broken build can't ship.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+  id-token: write # Workload Identity Federation: no long-lived JSON keys
+
+env:
+  REGION: asia-south1
+  SERVICE: linkpulse
+  # Set these as GitHub repository variables / secrets (see README):
+  #   vars.GCP_PROJECT_ID, vars.GCP_ARTIFACT_REPO
+  #   secrets.GCP_WORKLOAD_IDENTITY_PROVIDER, secrets.GCP_SERVICE_ACCOUNT
+
+jobs:
+  deploy:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push image
+        run: |
+          IMAGE="$REGION-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REPO }}/$SERVICE:${{ github.event.workflow_run.head_sha }}"
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --image "$IMAGE" \
+            --region "$REGION" \
+            --allow-unauthenticated \
+            --set-env-vars "TRUST_PROXY_HEADERS=true" \
+            --set-secrets "DATABASE_URL=linkpulse-database-url:latest,REDIS_URL=linkpulse-redis-url:latest,JWT_SECRET=linkpulse-jwt-secret:latest"
