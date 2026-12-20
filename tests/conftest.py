@@ -19,6 +19,7 @@ os.environ["DATABASE_URL"] = TEST_DB
 os.environ["REDIS_URL"] = TEST_REDIS
 os.environ["JWT_SECRET"] = "test-secret-that-is-at-least-32-bytes-long"
 os.environ["BASE_URL"] = "http://testserver"
+os.environ["CACHE_ENABLED"] = "true"
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402

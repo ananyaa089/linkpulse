@@ -4,9 +4,8 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import SessionLocal
 from app.errors import ErrorResponse, Gone, NotFound
 from app.models import Link
 from app.services import cache
@@ -22,12 +21,7 @@ router = APIRouter(tags=["redirect"], dependencies=[Depends(limit_redirect_ip)])
     response_class=RedirectResponse,
     responses={404: {"model": ErrorResponse}, 410: {"model": ErrorResponse}},
 )
-def follow(
-    code: str,
-    request: Request,
-    background: BackgroundTasks,
-    db: Session = Depends(get_db),
-):
+def follow(code: str, request: Request, background: BackgroundTasks):
     """Redirect to the target URL. Redis first, Postgres on a miss.
 
     The click is logged in a background task, after the response is sent.
@@ -41,7 +35,11 @@ def follow(
         if exp is not None and exp <= time.time():
             raise Gone("This link has expired")
     else:
-        link = db.scalar(select(Link).where(Link.code == code))
+        # Short-lived session: the connection returns to the pool right here, before the
+        # response and its background click-logging task run. Holding it longer lets
+        # in-flight requests starve the click writes of connections and stall the server.
+        with SessionLocal() as db:
+            link = db.scalar(select(Link).where(Link.code == code))
         if link is None:
             cache.put_missing(code)
             raise NotFound("Short link not found")
